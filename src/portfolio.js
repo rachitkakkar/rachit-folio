@@ -10,6 +10,30 @@ export function orderedTrades(trades) {
   return [...trades].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+const byMarketValue = (a, b) => (b.value ?? -1) - (a.value ?? -1);
+
+export function combinePositionsByTicker(positions) {
+  const combined = new Map();
+  for (const position of positions) {
+    const { symbol, name, price, accountName, shares, value, unrealized } = position;
+    const group = combined.get(symbol) ?? {
+      key: symbol, symbol, name, price, accountName, brokerages: 0, shareUnits: 0,
+      value: null, unrealized: null,
+    };
+    group.brokerages += 1;
+    group.shareUnits += Math.round(shares * sharePrecision);
+    if (value != null) group.value = (group.value ?? 0) + value;
+    if (unrealized != null) group.unrealized = (group.unrealized ?? 0) + unrealized;
+    combined.set(symbol, group);
+  }
+
+  return [...combined.values()].map(({ shareUnits, brokerages, ...group }) => ({
+    ...group,
+    shares: shareUnits / sharePrecision,
+    accountName: brokerages === 1 ? group.accountName : `${brokerages} brokerages`,
+  })).sort(byMarketValue);
+}
+
 export function calculatePortfolio(accounts, trades, quotes = {}) {
   const accountMap = new Map(accounts.map((account) => [account.id, {
     ...account, positions: [], invested: 0, cost: 0, unrealized: 0, realized: 0,
@@ -97,7 +121,7 @@ export function calculatePortfolio(accounts, trades, quotes = {}) {
   }
   return {
     accounts: [...accountMap.values()],
-    positions: positions.sort((a, b) => (b.value ?? -1) - (a.value ?? -1)),
+    positions: positions.sort(byMarketValue),
     executions,
     ...totals,
     value: totals.invested + totals.cash,

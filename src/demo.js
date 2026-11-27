@@ -13,12 +13,13 @@ export const demo = {
     { id: 'robinhood', name: 'Robinhood', cash: 315.42 },
   ],
   trades: [
-    { id: '1', accountId: 'fidelity', symbol: 'VOO', shares: 64, price: 481.32 },
+    { id: '1', accountId: 'fidelity', symbol: 'VOO', shares: 48, price: 481.32 },
     { id: '2', accountId: 'fidelity', symbol: 'AAPL', shares: 56, price: 192.76 },
     { id: '3', accountId: 'schwab', symbol: 'MSFT', shares: 32, price: 381.45 },
     { id: '4', accountId: 'schwab', symbol: 'SCHD', shares: 280, price: 25.46 },
     { id: '5', accountId: 'robinhood', symbol: 'NVDA', shares: 70, price: 109.54 },
     { id: '6', accountId: 'robinhood', symbol: 'NVDA', shares: 20, price: 148.64, side: 'sell', date: daysAgo(45) },
+    { id: '7', accountId: 'schwab', symbol: 'VOO', shares: 16, price: 481.32 },
   ].map((trade) => ({ date: daysAgo(500), side: 'opening', fees: 0, ...trade })),
 };
 

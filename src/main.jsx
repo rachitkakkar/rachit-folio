@@ -5,10 +5,11 @@ import {
   Activity, ArrowDownLeft, ArrowUpRight, BadgeDollarSign, Building2, ChevronDown,
   CircleHelp, Coins, Layers3, LayoutDashboard, List, Moon, Plus, RefreshCw, Sun, Trash2, TrendingUp, Wallet, X,
 } from 'lucide-react';
+import { AllocationChart } from './AllocationChart.jsx';
 import { HistoryChart } from './Chart.jsx';
 import { Editor } from './Editor.jsx';
 import { displayDate, money, percent, quantity, signedMoney } from './format.js';
-import { calculatePortfolio, orderedTrades, portfolioHistory } from './portfolio.js';
+import { calculatePortfolio, combinePositionsByTicker, orderedTrades, portfolioHistory } from './portfolio.js';
 import { useLocalStorage, useMarket, usePortfolios } from './usePortfolio.js';
 import './style.css';
 
@@ -101,40 +102,6 @@ function Metric({ label, value, sub, icon: Icon, tone }) {
   );
 }
 
-function BrokerageAllocation({ accounts, summary, allAccounts, editAccount }) {
-  let offset = 0;
-  const segments = [];
-  const invested = summary.invested;
-  const rows = accounts.map((account) => {
-    const color = accountColors[allAccounts.findIndex((item) => item.id === account.id) % accountColors.length];
-    const weight = invested > 0 ? account.invested / invested * 100 : 0;
-    if (weight > 0) {
-      segments.push(`${color} ${offset}% ${offset + weight}%`);
-      offset += weight;
-    }
-    return { ...account, weight, color };
-  });
-  const gradient = segments.length === 1 ? segments[0].split(' ')[0] : segments.length > 1 ? `conic-gradient(${segments.join(',')})` : undefined;
-  return (
-    <section className="panel allocation-panel" aria-labelledby="allocation-title">
-      <div className="panel-heading"><div><h2 id="allocation-title">Allocation</h2><p>Priced holdings by brokerage</p></div><span className="panel-icon"><Building2 size={17} /></span></div>
-      <div className="donut" style={{ background: gradient }}>
-        <div><strong>{money(invested)}</strong><span>Invested value</span></div>
-      </div>
-      <div className="allocation-list">
-        {rows.map((account) => (
-          <button key={account.id} className="allocation-row" onClick={() => editAccount(account)} title={`Edit ${account.name}`}>
-            <span className="account-dot" style={{ background: account.color }} />
-            <span className="allocation-name">{account.name}</span>
-            <strong>{invested > 0 ? percent(Math.round(account.weight)) : '—'}</strong>
-          </button>
-        ))}
-        {!rows.length && <p className="allocation-empty">Add a brokerage to get started.</p>}
-      </div>
-    </section>
-  );
-}
-
 function Symbol({ position }) {
   return <div className="symbol-cell"><span className={`symbol-icon ${symbolThemes[position.symbol] ?? ''}`}>{position.symbol.slice(0, 1)}</span>
     <div><strong>{position.symbol}</strong>{position.name !== position.symbol && <small>{position.name}</small>}</div></div>;
@@ -145,14 +112,21 @@ function Empty({ title, message, action, onAction }) {
     {action && <Button className="button secondary" onClick={onAction}><Plus size={16} />{action}</Button>}</div>;
 }
 
-function HoldingsTable({ positions, overview, addHolding, viewAll, removePosition, errors }) {
+function HoldingsTable({ positions, overview, combined, toggleCombined, addHolding, viewAll, removePosition, errors }) {
   const displayed = overview ? positions.slice(0, 5) : positions;
   return (
     <section className="panel table-panel" aria-labelledby="holdings-title">
       <div className="panel-heading"><div><h2 id="holdings-title">{overview ? 'Top holdings' : 'Positions'}</h2>
-        <p>{overview ? 'Largest positions by market value' : `${positions.length} open ${positions.length === 1 ? 'position' : 'positions'}`}</p></div>
-        {overview && positions.length > 0 ? <Button className="button secondary compact" onClick={viewAll}>View holdings</Button>
-          : !overview && <Button className="button secondary compact" onClick={addHolding}><Plus size={16} />Add holding</Button>}
+        <p>{overview ? (combined ? 'Largest tickers by total market value' : 'Largest positions by market value')
+          : `${positions.length} open ${positions.length === 1 ? 'position' : 'positions'}`}</p></div>
+        {overview && positions.length > 0 ? (
+          <div className="holdings-actions">
+            <Button className="button secondary compact combine-button" aria-pressed={combined} onClick={toggleCombined}>
+              <Layers3 size={15} />Combine tickers
+            </Button>
+            <Button className="button secondary compact" onClick={viewAll}>View holdings</Button>
+          </div>
+        ) : !overview && <Button className="button secondary compact" onClick={addHolding}><Plus size={16} />Add holding</Button>}
       </div>
       {displayed.length === 0 ? <Empty title="No holdings yet" message="Add shares you already own or record a buy."
         action="Add holding" onAction={addHolding} /> : (
@@ -243,6 +217,7 @@ function App() {
   const dark = theme === 'dark';
   const [selected, setSelected] = useState('');
   const [range, setRange] = useState('3M');
+  const [combineTickers, setCombineTickers] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const activeAccount = data.accounts.find((account) => account.id === selected);
@@ -250,6 +225,10 @@ function App() {
   const trades = useMemo(() => activeAccount ? data.trades.filter((trade) => trade.accountId === activeAccount.id) : data.trades,
     [activeAccount, data.trades]);
   const summary = useMemo(() => calculatePortfolio(accounts, trades, quotes), [accounts, trades, quotes]);
+  const tickers = useMemo(() => combinePositionsByTicker(summary.positions), [summary.positions]);
+  const colorsByAccount = useMemo(() => new Map(data.accounts.map(({ id }, index) => [
+    id, accountColors[index % accountColors.length],
+  ])), [data.accounts]);
   const points = useMemo(() => page === 'Overview' ? portfolioHistory(trades, quotes, range) : [], [page, trades, quotes, range]);
 
   const addAccount = () => setEditor({ type: 'account' });
@@ -341,15 +320,16 @@ function App() {
               </div>
               <div className="chart-grid">
                 <HistoryChart points={points} range={range} setRange={setRange} theme={theme} />
-                <BrokerageAllocation accounts={summary.accounts} summary={summary} allAccounts={data.accounts} editAccount={editAccount} />
+                <AllocationChart accounts={summary.accounts} tickers={tickers} invested={summary.invested} accountColors={colorsByAccount} />
               </div>
             </>
           )}
           {activeAccount && <div className="account-summary"><span><strong>{activeAccount.name}</strong> · {money(activeAccount.cash)} cash</span>
             <Button className="button secondary compact" onClick={() => editAccount(activeAccount)}>Edit brokerage</Button></div>}
           {ready && (page === 'Overview' || page === 'Holdings') &&
-            <HoldingsTable positions={summary.positions} overview={page === 'Overview'} errors={isDemo ? {} : status.errors}
-              addHolding={() => openTrade('opening')} viewAll={() => setPage('Holdings')}
+            <HoldingsTable positions={page === 'Overview' && combineTickers ? tickers : summary.positions}
+              overview={page === 'Overview'} combined={combineTickers} toggleCombined={() => setCombineTickers((current) => !current)}
+              errors={isDemo ? {} : status.errors} addHolding={() => openTrade('opening')} viewAll={() => setPage('Holdings')}
               removePosition={(position) => setEditor({ type: 'position', position })} />}
           {ready && page === 'Transactions' && <Transactions trades={trades} accounts={accounts} executions={summary.executions}
             edit={(trade) => setEditor({ type: 'trade', trade })} add={() => openTrade('trade')} />}

@@ -2,7 +2,7 @@
 
 Folio is a local investment dashboard for USD stocks and ETFs. Enter positions you already own, record trades as you make them, and see your holdings and cash across brokerages in one place. Personal portfolio records are saved to SQLite so different browsers and profiles on the same computer open the same ledger.
 
-![Light-mode Folio dashboard with demo portfolio value, cash, FIFO gains, dividend estimates, a history chart, and brokerage allocation](docs/screenshots/overview.png)
+![Light-mode Folio dashboard with demo portfolio value, cash, FIFO gains, dividend estimates, a history chart, and the interactive ticker allocation](docs/screenshots/overview.png)
 
 ## Run locally
 
@@ -34,12 +34,14 @@ npm run preview
 
 | View | What it shows |
 | --- | --- |
-| **Overview** | Combined portfolio value, cash, unrealized and realized P/L, annual dividend estimate, holdings history, exposure by brokerage, and the largest open positions. |
+| **Overview** | Combined portfolio value, cash, unrealized and realized P/L, annual dividend estimate, holdings history, allocation by ticker or brokerage, and the largest open positions. |
 | **Holdings** | Open positions by account and ticker, fractional shares, recent quoted price, remaining FIFO cost basis, market value, and unrealized P/L. |
 | **Transactions** | Opening lots, buys, and sells, including fees, net amount, and realized P/L for each sale. |
 | **Dividends** | Annual and monthly estimates for current holdings, plus the annual dividend rate per share and expected income by position. |
 
-Total portfolio value combines priced positions with the latest entered cash balances. Unpriced securities are flagged and excluded from market value and unrealized P/L until a quote is available. The daily change compares priced holdings with the previous close and uses invested value as the percentage base. The allocation chart also uses priced holdings and excludes cash.
+Total portfolio value combines priced positions with the latest entered cash balances. Unpriced securities are flagged and excluded from market value and unrealized P/L until a quote is available. The daily change compares priced holdings with the previous close and uses invested value as the percentage base. The allocation chart uses priced holdings and excludes cash. Choose **Ticker** or **Brokerage**, then hover over a slice or its legend row to preview its market value and weight. Click or tap a slice, or activate a legend button with the keyboard, to keep it selected.
+
+Under **Top holdings**, select **Combine tickers** to group shares, market value, and unrealized P/L for each ticker across the selected brokerages. The ranking uses the combined market value, and the **Holdings** page keeps the individual brokerage positions.
 
 The **Holdings value** chart offers 1-week to 1-year views. It reconstructs holdings using the ledger and available daily prices, so buys and sells affect the line. Cash is excluded. The chart measures the value of the securities held on each date. Older data, splits, and other corporate actions can require manual reconciliation.
 
@@ -136,6 +138,7 @@ The Node middleware calls Yahoo Finance through the unofficial `yahoo-finance2` 
 | [`src/main.jsx`](src/main.jsx) | Dashboard, brokerage filter, overview metrics, and the holdings, transactions, and dividends views. |
 | [`src/Editor.jsx`](src/Editor.jsx) | Brokerage and transaction entry, validation feedback, and deletion dialogs. |
 | [`src/Chart.jsx`](src/Chart.jsx) | Holdings history canvas, date ranges, and hover values. |
+| [`src/AllocationChart.jsx`](src/AllocationChart.jsx) | Interactive allocation by ticker or brokerage. |
 | [`src/usePersonalPortfolio.js`](src/usePersonalPortfolio.js) | SQLite API client, refresh lifecycle, and browser migration. |
 | [`src/usePortfolio.js`](src/usePortfolio.js) | Demo and theme storage, quote polling, and browser quote cache. |
 | [`server/portfolio-api.js`](server/portfolio-api.js) and [`server/portfolio-store.js`](server/portfolio-store.js) | Request handlers, migrations from browser storage, and transactional SQLite persistence. |

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculatePortfolio, portfolioHistory } from '../src/portfolio.js';
+import { calculatePortfolio, combinePositionsByTicker, portfolioHistory } from '../src/portfolio.js';
 
 const accounts = [{ id: 'a', name: 'First', cash: 20 }, { id: 'b', name: 'Second', cash: 50 }];
 const trade = (id, accountId, side, date, shares, price, fees = 0) => ({
@@ -60,4 +60,24 @@ test('history uses the shares held on each quote date and excludes cash', () => 
     { date: '2025-03-01', value: 30 }, { date: '2025-03-02', value: 33 },
     { date: '2025-03-03', value: 26 },
   ]);
+});
+
+test('combines cross-brokerage ticker totals before market-value ranking', () => {
+  const trades = [
+    trade('first', 'a', 'opening', '2025-01-01', 0.1, 10),
+    trade('second', 'b', 'opening', '2025-01-01', 0.2, 20),
+    { ...trade('other', 'b', 'opening', '2025-01-01', 1, 20), symbol: 'AAPL' },
+    { ...trade('missing', 'a', 'opening', '2025-01-01', 2, 10), symbol: 'XYZ' },
+  ];
+  const { positions } = calculatePortfolio(accounts, trades, { VOO: { price: 100 }, AAPL: { price: 25 } });
+  const combined = combinePositionsByTicker(positions);
+  assert.deepEqual(combined.map(({ symbol }) => symbol), ['VOO', 'AAPL', 'XYZ']);
+  assert.equal(combined[0].shares, 0.3);
+  assert.equal(combined[0].value, 30);
+  assert.equal(combined[0].unrealized, 25);
+  assert.equal(combined[0].accountName, '2 brokerages');
+  assert.equal(combined[1].accountName, 'Second');
+  assert.equal(combined[2].value, null);
+  assert.equal(combined[2].unrealized, null);
+  assert.equal(positions.length, 4);
 });
