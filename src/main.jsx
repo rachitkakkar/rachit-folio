@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Box, Button, ChakraProvider, defaultSystem } from '@chakra-ui/react';
 import {
   Activity, ArrowDownLeft, ArrowUpRight, BadgeDollarSign, Building2, ChevronDown,
-  CircleHelp, Coins, Layers3, LayoutDashboard, List, Moon, Plus, RefreshCw, Sun, TrendingUp, Wallet, X,
+  CircleHelp, Coins, Layers3, LayoutDashboard, List, Moon, Plus, RefreshCw, Sun, Trash2, TrendingUp, Wallet, X,
 } from 'lucide-react';
 import { HistoryChart } from './Chart.jsx';
 import { Editor } from './Editor.jsx';
@@ -24,7 +24,7 @@ const descriptions = {
   Dividends: 'See estimated annual income based on the shares you hold.',
 };
 
-function Sidebar({ page, setPage, accounts, selected, setSelected, isDemo, switchMode, addAccount, close, open }) {
+function Sidebar({ page, setPage, accounts, selected, setSelected, isDemo, switchMode, addAccount, ready, close, open }) {
   return (
     <aside className={`sidebar ${open ? 'is-open' : ''}`} aria-label="Portfolio navigation">
       <div className="brand">
@@ -43,7 +43,7 @@ function Sidebar({ page, setPage, accounts, selected, setSelected, isDemo, switc
       </nav>
       <div className="side-accounts">
         <div className="side-label side-label-row">Brokerages
-          <button className="side-add" aria-label="Add brokerage" onClick={() => { close(); addAccount(); }}><Plus size={17} /></button>
+          <button className="side-add" aria-label="Add brokerage" disabled={!ready} onClick={() => { close(); addAccount(); }}><Plus size={17} /></button>
         </div>
         {accounts.map((account, index) => (
           <button key={account.id} className={`nav-item account-nav ${selected === account.id ? 'active' : ''}`}
@@ -57,7 +57,7 @@ function Sidebar({ page, setPage, accounts, selected, setSelected, isDemo, switc
       <div className="sidebar-footer">
         <div className="workspace-card">
           <div className="workspace-icon">{isDemo ? <CircleHelp size={18} /> : <Wallet size={18} />}</div>
-          <div><strong>{isDemo ? 'Demo portfolio' : 'Personal portfolio'}</strong><p>{isDemo ? 'Explore with sample data' : 'Stored in this browser'}</p></div>
+          <div><strong>{isDemo ? 'Demo portfolio' : 'Personal portfolio'}</strong><p>{isDemo ? 'Explore with sample data' : 'Saved to local SQLite'}</p></div>
         </div>
         <button className="switch-button" onClick={() => { close(); switchMode(); }}>
           {isDemo ? 'Open my portfolio' : 'Open demo portfolio'}
@@ -145,7 +145,7 @@ function Empty({ title, message, action, onAction }) {
     {action && <Button className="button secondary" onClick={onAction}><Plus size={16} />{action}</Button>}</div>;
 }
 
-function HoldingsTable({ positions, overview, addHolding, viewAll, errors }) {
+function HoldingsTable({ positions, overview, addHolding, viewAll, removePosition, errors }) {
   const displayed = overview ? positions.slice(0, 5) : positions;
   return (
     <section className="panel table-panel" aria-labelledby="holdings-title">
@@ -159,7 +159,8 @@ function HoldingsTable({ positions, overview, addHolding, viewAll, errors }) {
         <div className={`table-scroll ${overview ? 'overview-table' : ''}`}><table>
           <thead><tr><th scope="col">Asset</th><th scope="col">Brokerage</th><th scope="col" className="numeric">Shares</th>
             <th scope="col" className="numeric">Price</th>{!overview && <th scope="col" className="numeric">Cost basis</th>}
-            <th scope="col" className="numeric">Market value</th><th scope="col" className="numeric">Unrealized P/L</th></tr></thead>
+            <th scope="col" className="numeric">Market value</th><th scope="col" className="numeric">Unrealized P/L</th>
+            {!overview && <th scope="col"><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>{displayed.map((position) => (
             <tr key={position.key}>
               <td><Symbol position={position} /></td><td>{position.accountName}</td>
@@ -168,6 +169,9 @@ function HoldingsTable({ positions, overview, addHolding, viewAll, errors }) {
               {!overview && <td className="numeric">{money(position.cost)}</td>}
               <td className="numeric strong">{money(position.value)}</td>
               <td className={`numeric ${position.unrealized == null ? '' : position.unrealized < 0 ? 'loss' : 'gain'}`}>{signedMoney(position.unrealized)}</td>
+              {!overview && <td className="row-actions"><button type="button" className="icon-button remove-position"
+                aria-label={`Remove ${position.symbol} holding at ${position.accountName}`} title="Remove holding and its transactions"
+                onClick={() => removePosition(position)}><Trash2 size={16} /></button></td>}
             </tr>
           ))}</tbody>
         </table></div>
@@ -230,14 +234,15 @@ function Dividends({ summary }) {
 }
 
 function App() {
-  const { isDemo, setMode, data, setData } = usePortfolios();
+  const [editor, setEditor] = useState(null);
+  const { isDemo, setMode, data, setData, personal } = usePortfolios(Boolean(editor));
+  const ready = isDemo || (personal.loaded && !personal.importing);
   const { quotes, status, refresh } = useMarket(isDemo, data.trades);
   const [page, setPage] = useState('Overview');
   const [theme, setTheme] = useLocalStorage('theme', 'light');
   const dark = theme === 'dark';
   const [selected, setSelected] = useState('');
   const [range, setRange] = useState('3M');
-  const [editor, setEditor] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const activeAccount = data.accounts.find((account) => account.id === selected);
@@ -253,7 +258,7 @@ function App() {
   const visibleSymbols = new Set(trades.map((trade) => trade.symbol));
   const errorCount = Object.keys(status.errors).filter((symbol) => visibleSymbols.has(symbol)).length;
   const updated = [...visibleSymbols].map((symbol) => quotes[symbol]?.fetchedAt ?? 0).reduce((a, b) => Math.max(a, b), 0);
-  const quoteLabel = isDemo ? 'Sample data' : !trades.length ? 'No market data yet'
+  const quoteLabel = isDemo ? 'Sample data' : !personal.loaded ? 'Local portfolio' : !trades.length ? 'No market data yet'
     : status.loading ? 'Updating prices' : errorCount ? (updated ? 'Some quotes unavailable' : 'Quotes unavailable')
       : updated ? `Prices checked ${new Date(updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Waiting for quotes';
 
@@ -272,7 +277,7 @@ function App() {
     <Box className="app-shell" data-theme={theme}>
       {menuOpen && <button className="mobile-scrim" onClick={() => setMenuOpen(false)} aria-label="Close navigation" />}
       <Sidebar page={page} setPage={setPage} accounts={data.accounts} selected={activeAccount?.id ?? ''}
-        setSelected={setSelected} isDemo={isDemo} switchMode={switchMode} addAccount={addAccount}
+        setSelected={setSelected} isDemo={isDemo} switchMode={switchMode} addAccount={addAccount} ready={ready}
         open={menuOpen} close={() => setMenuOpen(false)} />
       <div className="main-shell">
         <header className="topbar">
@@ -303,16 +308,29 @@ function App() {
                   {data.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
                 </select><ChevronDown size={15} className="select-chevron" />
               </label>
-              <Button className="button primary" onClick={() => openTrade('trade')}><Plus size={18} />Record trade</Button>
+              <Button className="button primary" disabled={!ready} onClick={() => openTrade('trade')}><Plus size={18} />Record trade</Button>
             </div>
           </div>
 
           {notice && <p className="form-error" role="alert">{notice}</p>}
-          {!isDemo && data.accounts.length === 0 && (
+          {!isDemo && personal.problem && (
+            <section className="panel onboarding"><div><h2>Local database unavailable</h2>
+              <p role="alert">{personal.problem}</p></div>
+              <Button className="button secondary" onClick={personal.retry}>Retry connection</Button></section>
+          )}
+          {!isDemo && !personal.loaded && !personal.problem && <p className="loading-message" role="status">Loading portfolio from SQLite…</p>}
+          {!isDemo && personal.loaded && personal.legacy && (
+            <section className="panel onboarding">
+              <div><h2>Import previous browser data</h2><p>Folio found an older portfolio in this browser. Import it to add compatible records to SQLite.</p>
+                {personal.importError && <p className="form-error" role="alert">{personal.importError}</p>}</div>
+              <Button className="button secondary" disabled={personal.importing} onClick={personal.importLegacy}>
+                {personal.importing ? 'Importing…' : 'Import browser portfolio'}</Button></section>
+          )}
+          {!isDemo && ready && data.accounts.length === 0 && (
             <section className="panel onboarding"><div><h2>Add your first brokerage</h2><p>Enter the account’s cash balance, then add shares you already own.</p></div>
               <Button className="button secondary" onClick={addAccount}><Plus size={17} />Add brokerage</Button></section>
           )}
-          {page === 'Overview' && (
+          {ready && page === 'Overview' && (
             <>
               <OverviewBanner summary={summary} isDemo={isDemo} />
               <div className="metric-grid">
@@ -329,18 +347,19 @@ function App() {
           )}
           {activeAccount && <div className="account-summary"><span><strong>{activeAccount.name}</strong> · {money(activeAccount.cash)} cash</span>
             <Button className="button secondary compact" onClick={() => editAccount(activeAccount)}>Edit brokerage</Button></div>}
-          {(page === 'Overview' || page === 'Holdings') &&
+          {ready && (page === 'Overview' || page === 'Holdings') &&
             <HoldingsTable positions={summary.positions} overview={page === 'Overview'} errors={isDemo ? {} : status.errors}
-              addHolding={() => openTrade('opening')} viewAll={() => setPage('Holdings')} />}
-          {page === 'Transactions' && <Transactions trades={trades} accounts={accounts} executions={summary.executions}
+              addHolding={() => openTrade('opening')} viewAll={() => setPage('Holdings')}
+              removePosition={(position) => setEditor({ type: 'position', position })} />}
+          {ready && page === 'Transactions' && <Transactions trades={trades} accounts={accounts} executions={summary.executions}
             edit={(trade) => setEditor({ type: 'trade', trade })} add={() => openTrade('trade')} />}
-          {page === 'Dividends' && <Dividends summary={summary} />}
+          {ready && page === 'Dividends' && <Dividends summary={summary} />}
           <footer className="main-footer">{isDemo ? 'Demo values are illustrative.' : 'Market data from Yahoo Finance. Quotes may be delayed.'}</footer>
         </main>
       </div>
       {editor && <Editor key={editor.type} editor={editor} data={data} activeAccount={activeAccount?.id}
-        close={() => setEditor(null)} save={(next) => {
-          setData(next);
+        close={() => setEditor(null)} save={async (next) => {
+          await setData(next);
           if (editor.then) setEditor({ type: editor.then });
           else setEditor(null);
         }} />}

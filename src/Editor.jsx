@@ -10,13 +10,15 @@ function Field({ label, hint, children }) {
 export function Editor({ editor, data, save, close, activeAccount }) {
   const dialog = useRef(null);
   const [error, setError] = useState('');
-  const [removing, setRemoving] = useState(false);
+  const [removing, setRemoving] = useState(editor.type === 'position');
+  const [saving, setSaving] = useState(false);
   const account = editor.account;
   const existing = editor.trade;
+  const position = editor.position;
   const editingAccount = editor.type === 'account';
   const [side, setSide] = useState(existing?.side ?? (editor.type === 'opening' ? 'opening' : 'buy'));
   const opening = side === 'opening';
-  const title = editingAccount ? (account ? 'Edit brokerage' : 'Add brokerage')
+  const title = position ? `Remove ${position.symbol} holding` : editingAccount ? (account ? 'Edit brokerage' : 'Add brokerage')
     : (existing ? 'Edit transaction' : opening ? 'Add holding' : 'Record trade');
 
   useEffect(() => {
@@ -25,10 +27,13 @@ export function Editor({ editor, data, save, close, activeAccount }) {
     return () => element.close();
   }, []);
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
+    if (saving) return;
     const fields = new FormData(event.currentTarget);
     const read = (name) => String(fields.get(name) ?? '').trim();
+    setSaving(true);
+    setError('');
     try {
       if (editingAccount) {
         const name = read('name');
@@ -37,7 +42,7 @@ export function Editor({ editor, data, save, close, activeAccount }) {
         const next = { id: account?.id ?? crypto.randomUUID(), name, cash };
         const accounts = account ? data.accounts.map((item) => item.id === account.id ? next : item)
           : [...data.accounts, next];
-        save({ ...data, accounts });
+        await save({ ...data, accounts });
         return;
       }
 
@@ -54,42 +59,63 @@ export function Editor({ editor, data, save, close, activeAccount }) {
       const trades = existing ? data.trades.map((item) => item.id === existing.id ? next : item)
         : [...data.trades, next];
       calculatePortfolio(data.accounts, trades);
-      save({ ...data, trades });
+      await save({ ...data, trades });
     } catch (failure) {
       setError(failure.message);
+    } finally {
+      setSaving(false);
     }
   }
 
-  function remove() {
+  async function remove() {
+    if (saving) return;
+    setSaving(true);
+    setError('');
     try {
-      if (editingAccount) {
-        save({ ...data, accounts: data.accounts.filter((item) => item.id !== account.id) });
-        return;
-      }
-      const trades = data.trades.filter((item) => item.id !== existing.id);
-      calculatePortfolio(data.accounts, trades);
-      save({ ...data, trades });
+      const accounts = account ? data.accounts.filter((item) => item.id !== account.id) : data.accounts;
+      const trades = data.trades.filter((item) => {
+        if (account) return item.accountId !== account.id;
+        if (position) return item.accountId !== position.accountId || item.symbol !== position.symbol;
+        return item.id !== existing.id;
+      });
+      calculatePortfolio(accounts, trades);
+      await save({ ...data, accounts, trades });
     } catch (failure) {
-      setRemoving(false);
       setError(failure.message);
+    } finally {
+      setSaving(false);
     }
   }
+
+  function requestClose() {
+    if (!saving) close();
+  }
+
+  const removalText = position
+    ? `Remove ${position.symbol} and all its transactions at ${position.accountName}? This also removes realized gains or losses from those transactions.`
+    : editingAccount
+      ? `Remove ${account?.name}, its cash balance, and all its holdings and transactions? This also removes their realized gains or losses.`
+      : 'Remove this transaction? Holdings and realized gains or losses will be recalculated.';
 
   return (
-    <dialog className="editor" ref={dialog} onCancel={(event) => { event.preventDefault(); close(); }}
-      onClick={(event) => { if (event.target === dialog.current) close(); }} aria-labelledby="editor-title">
+    <dialog className="editor" ref={dialog} onCancel={(event) => { event.preventDefault(); requestClose(); }}
+      onClick={(event) => { if (event.target === dialog.current) requestClose(); }} aria-labelledby="editor-title">
       <Box className="editor-body">
         <div className="editor-heading">
-          <div><h2 id="editor-title">{title}</h2><p>{editingAccount ? 'Track an account and its current cash balance.'
-            : opening ? 'Enter a starting position and its cost basis.' : 'Log an executed buy or sell for this account.'}</p></div>
-          <button type="button" className="icon-button" aria-label="Close" onClick={close}><X size={20} /></button>
+          <div><h2 id="editor-title">{title}</h2>{!removing && <p>{editingAccount ? 'Track an account and its current cash balance.'
+            : opening ? 'Enter a starting position and its cost basis.' : 'Log an executed buy or sell for this account.'}</p>}</div>
+          <button type="button" className="icon-button" aria-label="Close" disabled={saving} onClick={requestClose}><X size={20} /></button>
         </div>
         {removing ? (
           <div className="delete-confirm">
-            <p>Remove this {editingAccount ? 'brokerage' : 'transaction'} from your portfolio?</p>
+            <p>{removalText}</p>
+            {error && <p className="form-error" role="alert">{error}</p>}
             <div className="editor-actions">
-              <Button className="button secondary" onClick={() => setRemoving(false)}>Keep it</Button>
-              <Button className="button danger" onClick={remove}>Remove</Button>
+              <Button className="button secondary" disabled={saving} onClick={() => {
+                if (position) close();
+                else { setRemoving(false); setError(''); }
+              }}>Keep it</Button>
+              <Button className="button danger" disabled={saving} onClick={remove}>{saving ? 'Removing…' : 'Remove'}</Button>
             </div>
           </div>
         ) : (
@@ -123,10 +149,10 @@ export function Editor({ editor, data, save, close, activeAccount }) {
             )}
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="editor-actions">
-              {(existing || (account && !data.trades.some((trade) => trade.accountId === account.id))) &&
-                <Button type="button" className="button text-danger" onClick={() => setRemoving(true)}>Remove</Button>}
-              <Button type="button" className="button secondary" onClick={close}>Cancel</Button>
-              <Button type="submit" className="button primary">{editingAccount ? 'Save brokerage' : 'Save transaction'}</Button>
+              {(existing || account) &&
+                <Button type="button" className="button text-danger" disabled={saving} onClick={() => { setError(''); setRemoving(true); }}>Remove</Button>}
+              <Button type="button" className="button secondary" disabled={saving} onClick={requestClose}>Cancel</Button>
+              <Button type="submit" className="button primary" disabled={saving}>{saving ? 'Saving…' : editingAccount ? 'Save brokerage' : 'Save transaction'}</Button>
             </div>
           </form>
         )}

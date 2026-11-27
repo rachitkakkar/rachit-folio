@@ -251,3 +251,10 @@ tbody tr:hover { background: #fafcf9; }
     text-overflow: ellipsis;
   }
 }
+
+.row-actions { width: 1%; }
+.remove-position, .loading-message { color: var(--muted); }
+.remove-position:hover { color: #a93e37; background: #f9ece8; }
+[data-theme="dark"] .remove-position:hover { color: #f3a39a; background: #4a2e2b; }
+.onboarding .form-error { color: #9e3c33; }
+[data-theme="dark"] .onboarding .form-error { color: #f3a39a; }

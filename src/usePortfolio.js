@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { demo, demoQuotes } from './demo.js';
+import { usePersonalPortfolio } from './usePersonalPortfolio.js';
 
 export function useLocalStorage(key, initial) {
   const [value, setValue] = useState(() => {
@@ -17,8 +18,6 @@ export function useLocalStorage(key, initial) {
   }
   return [value, update];
 }
-
-export const emptyPortfolio = { accounts: [], trades: [] };
 
 export function useMarket(isDemo, trades) {
   const [cached, setCached] = useState(() => {
@@ -87,12 +86,14 @@ export function useMarket(isDemo, trades) {
   return { quotes: isDemo ? demoQuotes : cached, status, refresh };
 }
 
-export function usePortfolios() {
-  const [mode, setMode] = useLocalStorage('mode', 'demo');
+export function usePortfolios(paused) {
+  const [mode, setMode] = useLocalStorage('mode', null);
   const [sample, setSample] = useLocalStorage('demo', demo);
-  const [personal, setPersonal] = useLocalStorage('personal', emptyPortfolio);
-  const isDemo = mode === 'demo';
+  const personal = usePersonalPortfolio(paused);
+  const isDemo = mode === 'demo' || (mode == null && personal.loaded && !personal.hasPortfolio && !personal.legacy);
   return {
-    isDemo, setMode, data: isDemo ? sample : personal, setData: isDemo ? setSample : setPersonal,
+    isDemo, setMode, personal,
+    data: isDemo ? sample : personal.data,
+    setData: isDemo ? setSample : personal.save,
   };
 }
